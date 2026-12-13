@@ -1,0 +1,114 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="uz" data-bs-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statistika — FiltrLab</title>
+  <script>try{var t=localStorage.getItem("fl-theme");if(t)document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}</script>
+  <link rel="icon" type="image/svg+xml" href="{% static 'favicon.svg' %}">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+  <nav class="navbar navbar-dark app-navbar">
+    <div class="container d-flex align-items-center justify-content-between">
+      <span class="navbar-brand mb-0 h1">
+        <span class="brand-mark">⏚</span> FiltrLab
+        <small class="brand-sub d-none d-sm-inline">RC filtr dizayneri</small>
+      </span>
+      <div class="d-flex align-items-center gap-2">
+        <a class="btn btn-outline-light btn-sm" href="{% url 'home' %}">Asosiy sahifa</a>
+        <button id="themeToggle" class="btn btn-outline-light btn-sm" type="button">☾ Qorong'i</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container py-4">
+    <section class="card app-card mb-4">
+      <div class="card-body">
+        <h1 class="h4 card-title">Statistika</h1>
+        <p class="text-body-secondary">Barcha foydalanuvchilar bo'yicha umumiy foydalanish ma'lumotlari.</p>
+      </div>
+    </section>
+
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-md-4 col-lg-2">
+        <div class="card app-card stat-card h-100"><div class="card-body text-center">
+          <div class="stat-num">{{ total }}</div><div class="stat-label">Jami hisoblash</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-4 col-lg-2">
+        <div class="card app-card stat-card h-100"><div class="card-body text-center">
+          <div class="stat-num">{{ lpf_count }}</div><div class="stat-label">LPF</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-4 col-lg-2">
+        <div class="card app-card stat-card h-100"><div class="card-body text-center">
+          <div class="stat-num">{{ hpf_count }}</div><div class="stat-label">HPF</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-4 col-lg-2">
+        <div class="card app-card stat-card h-100"><div class="card-body text-center">
+          <div class="stat-num">{{ e12_count }}</div><div class="stat-label">E12 qatori</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-4 col-lg-2">
+        <div class="card app-card stat-card h-100"><div class="card-body text-center">
+          <div class="stat-num">{{ e24_count }}</div><div class="stat-label">E24 qatori</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-4 col-lg-2">
+        <div class="card app-card stat-card h-100"><div class="card-body text-center">
+          <div class="stat-num">{% if avg_error is not None %}{{ avg_error|floatformat:1 }}%{% else %}—{% endif %}</div>
+          <div class="stat-label">O'rtacha xatolik</div>
+        </div></div>
+      </div>
+    </div>
+
+    <section class="card app-card">
+      <div class="card-body">
+        <h2 class="h5 card-title mb-3">Eng ko'p ishlatilgan kesish chastotalari</h2>
+        {% if top_freqs %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle">
+            <thead><tr><th>Kesish chastotasi</th><th>Marotaba</th></tr></thead>
+            <tbody>
+              {% for row in top_freqs %}
+              <tr>
+                <td>{{ row.fc|floatformat:3 }} Hz</td>
+                <td>{{ row.count }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-0">Hozircha ma'lumot yo'q.</p>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer py-3 mt-4">
+    <div class="container d-flex flex-wrap justify-content-between gap-2 small">
+      <span>FiltrLab — RC filtr dizayneri · Elektronika va sxemalar</span>
+      <span>Muallif: Umarov Muhammadyusuf</span>
+    </div>
+  </footer>
+
+  <script>
+    var themeBtn = document.getElementById("themeToggle");
+    themeBtn.textContent =
+      document.documentElement.getAttribute("data-bs-theme") === "dark"
+        ? "☀ Yorug'" : "☾ Qorong'i";
+    themeBtn.addEventListener("click", function () {
+      var html = document.documentElement;
+      var dark = html.getAttribute("data-bs-theme") !== "dark";
+      html.setAttribute("data-bs-theme", dark ? "dark" : "light");
+      try { localStorage.setItem("fl-theme", dark ? "dark" : "light"); } catch (e) {}
+      this.textContent = dark ? "☀ Yorug'" : "☾ Qorong'i";
+    });
+  </script>
+</body>
+</html>

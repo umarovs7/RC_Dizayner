@@ -1,0 +1,335 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="uz" data-bs-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FiltrLab — RC filtr dizayneri</title>
+  <script>try{var t=localStorage.getItem("fl-theme");if(t)document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}</script>
+  <link rel="icon" type="image/svg+xml" href="{% static 'favicon.svg' %}">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+  <nav class="navbar navbar-dark app-navbar">
+    <div class="container d-flex align-items-center justify-content-between">
+      <span class="navbar-brand mb-0 h1">
+        <span class="brand-mark">⏚</span> FiltrLab
+        <small class="brand-sub d-none d-sm-inline">RC filtr dizayneri</small>
+      </span>
+      <div class="d-flex align-items-center gap-2">
+        {% if shared %}
+        <a class="btn btn-outline-light btn-sm" href="{% url 'home' %}">Mening hisoblashim</a>
+        {% else %}
+        <a class="btn btn-outline-light btn-sm" href="{% url 'stats' %}">Statistika</a>
+        {% endif %}
+        <button id="themeToggle" class="btn btn-outline-light btn-sm" type="button" aria-label="Yorug'/qorong'i rejimni almashtirish">☾ Qorong'i</button>
+      </div>
+    </div>
+  </nav>
+
+  {% if messages %}
+  <div class="container mt-3">
+    {% for message in messages %}
+    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert" data-auto-dismiss>
+      {{ message }}
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Yopish"></button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if shared %}
+  <div class="container mt-3">
+    <div class="alert alert-primary" role="alert">
+      Siz ulashilgan hisoblashni ko'ryapsiz — bu sahifa faqat ko'rish uchun.
+    </div>
+  </div>
+  {% endif %}
+
+  <main class="container py-4">
+    <!-- Intro -->
+    <section class="card app-card mb-4">
+      <div class="card-body">
+        <h1 class="h4 card-title">RC filtr nima?</h1>
+        <p class="mb-0">RC filtr — rezistor (R) va kondensatordan (C) iborat oddiy sxema bo'lib, u xuddi “elak” kabi ishlaydi: ba'zi chastotalarni o'tkazadi, boshqalarini esa to'sadi. Past chastotali filtr (LPF) sekin o'zgaruvchi signallarni o'tkazadi, yuqori chastotali filtr (HPF) esa tez o'zgaruvchilarini. Ular ta'minot manbalarida shovqinni tozalashda, audio qurilmalarda, datchik signallarini silliqlashda va radio texnikada keng qo'llaniladi.</p>
+      </div>
+    </section>
+
+    <div class="row g-4">
+      <!-- Input -->
+      <div class="col-lg-6">
+        <section class="card app-card h-100">
+          <div class="card-body">
+            <h2 class="h5 card-title mb-3">Kiritish</h2>
+            <form id="filterForm" novalidate>
+              <fieldset class="mb-3">
+                <legend class="form-label fs-6">Filtr turi</legend>
+                <div class="btn-group w-100 flex-wrap" role="group">
+                  <input type="radio" class="btn-check" name="filterType" id="typeLpf" value="lpf" checked>
+                  <label class="btn btn-outline-primary" for="typeLpf">Past chastotali filtr (LPF)</label>
+                  <input type="radio" class="btn-check" name="filterType" id="typeHpf" value="hpf">
+                  <label class="btn btn-outline-primary" for="typeHpf">Yuqori chastotali filtr (HPF)</label>
+                </div>
+              </fieldset>
+
+              <div class="mb-3">
+                <label for="calcMode" class="form-label">Hisoblash rejimi</label>
+                <select id="calcMode" class="form-select">
+                  <option value="findR" selected>C ma'lum, R ni hisoblash</option>
+                  <option value="findC">R ma'lum, C ni hisoblash</option>
+                </select>
+              </div>
+
+              <div class="mb-3">
+                <label for="fcValue" class="form-label">Kesish chastotasi f<sub>c</sub></label>
+                <div class="input-group has-validation">
+                  <input id="fcValue" type="number" class="form-control" step="any" min="0">
+                  <select id="fcUnit" class="form-select unit-select" aria-label="Chastota birligi">
+                    <option value="1">Hz</option>
+                    <option value="1e3">kHz</option>
+                    <option value="1e6">MHz</option>
+                  </select>
+                  <div class="invalid-feedback">Musbat son kiriting</div>
+                </div>
+              </div>
+
+              <div class="mb-3" id="capGroup">
+                <label for="cValue" class="form-label">Kondensator C</label>
+                <div class="input-group has-validation">
+                  <input id="cValue" type="number" class="form-control" step="any" min="0">
+                  <select id="cUnit" class="form-select unit-select" aria-label="Sig'im birligi">
+                    <option value="1e-12">pF</option>
+                    <option value="1e-9">nF</option>
+                    <option value="1e-6">µF</option>
+                  </select>
+                  <div class="invalid-feedback">Musbat son kiriting</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-c" data-value="1" data-unit="1e-9">1 nF</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-c" data-value="10" data-unit="1e-9">10 nF</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-c" data-value="100" data-unit="1e-9">100 nF</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-c" data-value="1" data-unit="1e-6">1 µF</button>
+                </div>
+              </div>
+
+              <div class="mb-3 d-none" id="resGroup">
+                <label for="rValue" class="form-label">Rezistor R</label>
+                <div class="input-group has-validation">
+                  <input id="rValue" type="number" class="form-control" step="any" min="0">
+                  <select id="rUnit" class="form-select unit-select" aria-label="Qarshilik birligi">
+                    <option value="1">Ω</option>
+                    <option value="1e3">kΩ</option>
+                    <option value="1e6">MΩ</option>
+                  </select>
+                  <div class="invalid-feedback">Musbat son kiriting</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-r" data-value="100" data-unit="1">100 Ω</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-r" data-value="1" data-unit="1e3">1 kΩ</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-r" data-value="10" data-unit="1e3">10 kΩ</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary quick-r" data-value="100" data-unit="1e3">100 kΩ</button>
+                </div>
+              </div>
+
+              <div class="mb-4">
+                <label for="series" class="form-label">Standart qator</label>
+                <select id="series" class="form-select">
+                  <option value="E12" selected>E12</option>
+                  <option value="E24">E24</option>
+                </select>
+              </div>
+
+              <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary">Hisoblash</button>
+                <button type="button" id="resetBtn" class="btn btn-outline-secondary">Tozalash</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </div>
+
+      <!-- Results -->
+      <div class="col-lg-6">
+        <section class="card app-card h-100">
+          <div class="card-body">
+            <h2 class="h5 card-title mb-3">Natijalar</h2>
+            <div id="resultsEmpty" class="text-body-secondary d-none">Natijani ko'rish uchun to'g'ri qiymatlarni kiriting.</div>
+            <ul id="resultsList" class="list-group list-group-flush">
+              <li class="list-group-item"><div class="result-label" id="exactLabel">Aniq qiymat</div><div class="result-value" id="exactValue">—</div></li>
+              <li class="list-group-item"><div class="result-label" id="stdLabel">Eng yaqin standart qiymat</div><div class="result-value" id="stdValue">—</div></li>
+              <li class="list-group-item"><div class="result-label">Haqiqiy kesish chastotasi</div><div class="result-value" id="actualFc">—</div></li>
+              <li class="list-group-item"><div class="result-label">Xatolik</div><div class="result-value"><span id="errorBadge" class="badge">—</span></div></li>
+              <li class="list-group-item"><div class="result-label">Vaqt doimiysi τ = R·C</div><div class="result-value" id="tauValue">—</div></li>
+            </ul>
+            <p id="summaryText" class="alert alert-info mt-3 mb-3"></p>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <button type="button" id="copyBtn" class="btn btn-outline-primary btn-sm">Natijani nusxalash</button>
+              {% if not shared %}
+              <form id="saveForm" method="post" action="{% url 'save' %}" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="filter_type" id="saveFilterType">
+                <input type="hidden" name="mode" id="saveMode">
+                <input type="hidden" name="series" id="saveSeries">
+                <input type="hidden" name="fc_hz" id="saveFcHz">
+                <input type="hidden" name="c_farad" id="saveCFarad">
+                <input type="hidden" name="r_ohm" id="saveROhm">
+                <input type="hidden" name="actual_fc_hz" id="saveActualFc">
+                <input type="hidden" name="error_percent" id="saveError">
+                <button type="submit" id="saveBtn" class="btn btn-success btn-sm">Saqlash</button>
+              </form>
+              <button type="button" id="shareBtn" class="btn btn-outline-info btn-sm"
+                      data-url="{{ latest_share_url|default:'' }}">Ulashish havolasi</button>
+              {% endif %}
+              <span id="copyStatus" class="small text-success" role="status"></span>
+              <span id="saveStatus" class="small" role="status"></span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    {% if not shared %}
+    <!-- History -->
+    <section class="card app-card mt-4">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <h2 class="h5 card-title mb-0">Oxirgi hisoblashlar</h2>
+          {% if history %}
+          <form method="post" action="{% url 'clear' %}"
+                onsubmit="return confirm('Barcha saqlangan hisoblashlar o\'chirilsinmi?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-danger btn-sm">Tarixni tozalash</button>
+          </form>
+          {% endif %}
+        </div>
+        {% if history %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle calc-history">
+            <thead>
+              <tr>
+                <th>Sana</th>
+                <th>Filtr</th>
+                <th>f<sub>c</sub></th>
+                <th>R</th>
+                <th>C</th>
+                <th>Xatolik</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for h in history %}
+              <tr>
+                <td>{{ h.created_at|date:"d.m.Y H:i" }}</td>
+                <td>{{ h.filter_type }}</td>
+                <td>{{ h.fc_display }}</td>
+                <td>{{ h.r_display }}</td>
+                <td>{{ h.c_display }}</td>
+                <td>{{ h.error_percent|floatformat:1 }} %</td>
+                <td class="text-end">
+                  <a class="btn btn-sm btn-outline-primary" href="{% url 'load' h.pk %}">Ochish</a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary copy-share"
+                          data-url="{{ request.scheme }}://{{ request.get_host }}{% url 'shared' h.share_token %}">Havolani nusxalash</button>
+                  <form method="post" action="{% url 'delete' h.pk %}" class="d-inline"
+                        onsubmit="return confirm('Bu hisoblash o\'chirilsinmi?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">O'chirish</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-0">Hozircha saqlangan hisoblash yo'q.</p>
+        {% endif %}
+        <p class="history-note text-body-secondary mt-2 mb-0">Tarix shu brauzer uchun saqlanadi.</p>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- Circuit -->
+    <section class="card app-card mt-4">
+      <div class="card-body">
+        <h2 class="h5 card-title">Sxema</h2>
+        <div id="circuit" class="circuit-wrap"></div>
+      </div>
+    </section>
+
+    <!-- Bode -->
+    <section class="card app-card mt-4">
+      <div class="card-body">
+        <h2 class="h5 card-title">Chastota javobi</h2>
+        <div class="row g-4">
+          <div class="col-lg-6"><div class="chart-box"><canvas id="gainChart" aria-label="Amplituda javobi grafigi" role="img"></canvas></div></div>
+          <div class="col-lg-6"><div class="chart-box"><canvas id="phaseChart" aria-label="Faza javobi grafigi" role="img"></canvas></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Signal test -->
+    <section class="card app-card mt-4">
+      <div class="card-body">
+        <h2 class="h5 card-title">Signalni sinab ko'rish</h2>
+        <label for="freqSlider" class="form-label">Kirish signali chastotasi: <strong id="sliderValue">—</strong></label>
+        <input type="range" class="form-range" id="freqSlider" min="-2" max="2" step="0.01" value="0">
+        <div class="row text-center g-3 my-2">
+          <div class="col-4"><div class="stat-label">Chiqish amplitudasi</div><div class="stat-value" id="outAmp">—</div></div>
+          <div class="col-4"><div class="stat-label">Kuchaytirish</div><div class="stat-value" id="outGain">—</div></div>
+          <div class="col-4"><div class="stat-label">Faza siljishi</div><div class="stat-value" id="outPhase">—</div></div>
+        </div>
+        <div class="progress mb-3" role="progressbar" aria-label="O'tgan signal ulushi" id="passProgress" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-bar" id="passBar" style="width:0%">0%</div>
+        </div>
+        <div class="chart-box"><canvas id="signalChart" aria-label="Kirish va chiqish signallari" role="img"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Formulas -->
+    <section class="card app-card mt-4">
+      <div class="card-body">
+        <h2 class="h5 card-title">Formulalar</h2>
+        <div class="row g-3 formulas">
+          <div class="col-md-6">
+            <h3 class="h6">Asosiy</h3>
+            <p>f<sub>c</sub> = 1 / (2π·R·C)</p>
+            <p>R = 1 / (2π·f<sub>c</sub>·C) &nbsp;&nbsp; C = 1 / (2π·f<sub>c</sub>·R)</p>
+            <p>τ = R·C</p>
+          </div>
+          <div class="col-md-6">
+            <h3 class="h6">LPF</h3>
+            <p>|H| = 1 / √(1 + (f/f<sub>c</sub>)²) &nbsp; K<sub>dB</sub> = −10·log₁₀(1 + (f/f<sub>c</sub>)²)</p>
+            <p>φ = −arctg(f/f<sub>c</sub>)</p>
+            <h3 class="h6">HPF</h3>
+            <p>|H| = (f/f<sub>c</sub>) / √(1 + (f/f<sub>c</sub>)²) &nbsp; K<sub>dB</sub> = −10·log₁₀(1 + (f<sub>c</sub>/f)²)</p>
+            <p>φ = +arctg(f<sub>c</sub>/f)</p>
+          </div>
+          <div class="col-12">
+            <h3 class="h6">Standart qatorlar (bir dekada)</h3>
+            <p><strong>E12:</strong> 1.0 1.2 1.5 1.8 2.2 2.7 3.3 3.9 4.7 5.6 6.8 8.2</p>
+            <p><strong>E24:</strong> 1.0 1.1 1.2 1.3 1.5 1.6 1.8 2.0 2.2 2.4 2.7 3.0 3.3 3.6 3.9 4.3 4.7 5.1 5.6 6.2 6.8 7.5 8.2 9.1</p>
+            <p class="small text-body-secondary mb-0">Eng yaqin standart qiymat logarifmik masofa (nisbat) bo'yicha, qo'shni dekadalar ham hisobga olinib tanlanadi.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer py-3 mt-4">
+    <div class="container d-flex flex-wrap justify-content-between gap-2 small">
+      <span>FiltrLab — RC filtr dizayneri · Elektronika va sxemalar</span>
+      <span>Muallif: Umarov Muhammadyusuf</span>
+    </div>
+  </footer>
+
+  {% if prefill %}{{ prefill|json_script:"prefill-data" }}{% endif %}
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="{% static 'js/calc.js' %}"></script>
+  <script src="{% static 'js/circuit.js' %}"></script>
+  <script src="{% static 'js/charts.js' %}"></script>
+  <script src="{% static 'js/app.js' %}"></script>
+</body>
+</html>
