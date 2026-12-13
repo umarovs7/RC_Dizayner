@@ -1,0 +1,65 @@
+/* FiltrLab custom styles */
+:root {
+  --fl-navy: #0f172a;
+  --fl-cyan: #06b6d4;
+  --bs-primary: #06b6d4;
+  --bs-primary-rgb: 6, 182, 212;
+}
+[data-bs-theme="light"] body { background: #f1f5f9; }
+[data-bs-theme="dark"] body { background: #0b1220; }
+
+.app-navbar { background: var(--fl-navy); }
+.brand-mark { color: var(--fl-cyan); }
+.brand-sub { color: #94a3b8; font-size: .8rem; margin-left: .5rem; }
+
+.app-card {
+  border: 0;
+  border-radius: 1rem;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, .08);
+  transition: box-shadow .2s ease;
+}
+[data-bs-theme="dark"] .app-card { background: #111a2e; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+.app-card:hover { box-shadow: 0 6px 24px rgba(15, 23, 42, .12); }
+
+/* Primary buttons in cyan; dark text for contrast */
+.btn-primary { --bs-btn-bg: #06b6d4; --bs-btn-border-color: #06b6d4; --bs-btn-hover-bg: #0891b2; --bs-btn-hover-border-color: #0891b2; --bs-btn-active-bg: #0e7490; --bs-btn-color: #0f172a; --bs-btn-hover-color: #fff; }
+.btn-outline-primary { --bs-btn-color: #0891b2; --bs-btn-border-color: #06b6d4; --bs-btn-hover-bg: #06b6d4; --bs-btn-hover-border-color: #06b6d4; --bs-btn-active-bg: #06b6d4; --bs-btn-active-border-color: #06b6d4; --bs-btn-hover-color: #0f172a; --bs-btn-active-color: #0f172a; }
+[data-bs-theme="dark"] .btn-outline-primary { --bs-btn-color: #22d3ee; }
+.form-control:focus, .form-select:focus { border-color: #06b6d4; box-shadow: 0 0 0 .2rem rgba(6,182,212,.25); }
+.form-range::-webkit-slider-thumb { background: #06b6d4; }
+.form-range::-moz-range-thumb { background: #06b6d4; }
+.progress-bar { background: #06b6d4; color: #0f172a; font-weight: 600; transition: width .2s ease; }
+
+.unit-select { max-width: 6.5rem; }
+
+.result-label { font-size: .85rem; color: var(--bs-secondary-color); }
+.result-value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.result-value .badge { font-size: 1.1rem; }
+#resultsList .list-group-item { background: transparent; }
+
+.stat-label { font-size: .8rem; color: var(--bs-secondary-color); }
+.stat-value { font-size: 1.25rem; font-weight: 600; }
+
+.circuit-wrap svg { width: 100%; height: auto; max-height: 260px; display: block; }
+.chart-box { position: relative; height: 300px; }
+
+.formulas p { font-family: "Cambria Math", Georgia, serif; margin-bottom: .4rem; }
+
+.app-footer { background: var(--fl-navy); color: #cbd5e1; }
+
+@media (max-width: 400px) {
+  .result-value { font-size: 1.2rem; }
+  .stat-value { font-size: 1rem; }
+  .chart-box { height: 240px; }
+}
+
+/* History table & statistics cards */
+.calc-history { font-size: .9rem; }
+.calc-history th, .calc-history td { white-space: nowrap; }
+.calc-history td:last-child, .calc-history th:last-child { white-space: normal; text-align: right; }
+.history-note { font-size: .8rem; }
+
+.stat-card .stat-num { font-size: 1.9rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 576px) {
+  .stat-card .stat-num { font-size: 1.4rem; }
+}
