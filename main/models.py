@@ -1,4 +1,5 @@
 """Database models for FiltrLab."""
+import json
 import math
 import secrets
 
@@ -42,6 +43,7 @@ class Calculation(models.Model):
     MODES = [
         (MODE_FIND_R, "C ma'lum, R ni topish"),
         (MODE_FIND_C, "R ma'lum, C ni topish"),
+        ("network", "Tarmoq (ketma-ket/parallel)"),
     ]
 
     SERIES_CHOICES = [("E12", "E12"), ("E24", "E24")]
@@ -49,8 +51,10 @@ class Calculation(models.Model):
     session_key = models.CharField(max_length=40, db_index=True)
     share_token = models.CharField(max_length=12, unique=True, editable=False)
     filter_type = models.CharField(max_length=3, choices=FILTER_TYPES)
-    mode = models.CharField(max_length=6, choices=MODES)
-    series = models.CharField(max_length=3, choices=SERIES_CHOICES)
+    mode = models.CharField(max_length=7, choices=MODES)
+    series = models.CharField(max_length=3, choices=SERIES_CHOICES, blank=True)
+    r_network = models.TextField(blank=True, default="")
+    c_network = models.TextField(blank=True, default="")
     fc_hz = models.FloatField()
     c_farad = models.FloatField()
     r_ohm = models.FloatField()
@@ -86,3 +90,43 @@ class Calculation(models.Model):
 
     def c_display(self):
         return fmt_si(self.c_farad, "F")
+
+    # --- Network summary for the history table -------------------------
+
+    @staticmethod
+    def _net_expr(node, unit, depth=0):
+        """Short value expression of a network JSON tree, e.g. '(1 kΩ || 1 kΩ) + 1 kΩ'."""
+        if depth > 4 or not isinstance(node, dict):
+            return ""
+        if node.get("type") == "element":
+            v = node.get("value")
+            return fmt_si(v, unit) if isinstance(v, (int, float)) else "?"
+        if node.get("type") != "group":
+            return ""
+        children = node.get("children")
+        if not isinstance(children, list) or not children:
+            return ""
+        parts = [Calculation._net_expr(c, unit, depth + 1) for c in children]
+        parts = [p for p in parts if p]
+        if not parts:
+            return ""
+        if len(parts) == 1:
+            return parts[0]
+        op = " + " if node.get("mode") == "series" else " || "
+        return "(" + op.join(parts) + ")"
+
+    def network_summary(self):
+        """'R: <expr> | C: <expr>' built from the stored JSON trees."""
+        parts = []
+        for field, kind, unit in (("r_network", "R", "Ω"), ("c_network", "C", "F")):
+            raw = getattr(self, field, "")
+            if not raw:
+                continue
+            try:
+                node = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            expr = self._net_expr(node, unit)
+            if expr:
+                parts.append(f"{kind}: {expr}")
+        return " | ".join(parts)

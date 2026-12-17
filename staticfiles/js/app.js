@@ -1,7 +1,27 @@
-/* app.js — DOM events, validation, history wiring and prefill support. */
+/* app.js — DOM events, validation, network mode, history wiring, prefill. */
 
 const $ = (id) => document.getElementById(id);
 let current = null; // last valid calculation result
+
+// Current input mode: "design" (single R/C) or "network" (R/C trees).
+function getMode() {
+  const el = $("modeRoot");
+  return el ? el.dataset.mode : "design";
+}
+
+// Switches the input mode tab and refreshes everything.
+function setMode(mode, skipUpdate) {
+  const root = $("modeRoot");
+  if (!root) return;
+  root.dataset.mode = mode;
+  document.querySelectorAll("#modeTabs [data-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === mode);
+  });
+  document.querySelectorAll("[data-pane]").forEach((p) => {
+    p.classList.toggle("d-none", p.dataset.pane !== mode);
+  });
+  if (!skipUpdate) update();
+}
 
 // Reads a positive number from an input; marks it invalid and returns null otherwise.
 function readPositive(input) {
@@ -24,7 +44,7 @@ function updateModeVisibility() {
   $("resGroup").classList.toggle("d-none", findR);
 }
 
-// Validates inputs and performs the full filter calculation; returns null when invalid.
+// Validates inputs and performs the full design-mode calculation.
 function calculate() {
   const mode = $("calcMode").value;
   const type = getType();
@@ -63,7 +83,7 @@ function summarySentence(res) {
     : `${f} dan past chastotali signallar so'ndiriladi, yuqoriroq chastotalar esa o'tkaziladi.`;
 }
 
-// Writes the calculation result into the Results card.
+// Writes the design-mode result into the Results card.
 function renderResults(res) {
   const unit = res.mode === "findR" ? "Ω" : "F";
   const name = res.mode === "findR" ? "R" : "C";
@@ -83,15 +103,45 @@ function renderResults(res) {
   $("resultsEmpty").classList.add("d-none");
   $("resultsList").classList.remove("d-none");
   $("summaryText").classList.remove("d-none");
+  $("networkResults").classList.add("d-none");
   $("copyBtn").disabled = false;
 }
 
-// Hides results when inputs are invalid.
+// Writes the network-mode result into its dedicated block.
+function renderNetworkResults(res) {
+  $("rEqValue").textContent = formatValue(res.r, "Ω");
+  $("rEqDesc").textContent = res.rDesc;
+  $("cEqValue").textContent = formatValue(res.c, "F");
+  $("cEqDesc").textContent = res.cDesc;
+  $("netFcValue").innerHTML = `${formatValue(res.fc, "Hz")} <small class="text-body-secondary fs-6">(${formatValue(res.fc, "Hz", 5)})</small>`;
+  $("netTauValue").textContent = formatValue(res.tau, "s");
+  $("netSummary").textContent = summarySentence(res);
+
+  const steps = $("netSteps");
+  steps.innerHTML = "";
+  [...explainSteps(res.rNet, "R"), ...explainSteps(res.cNet, "C")].forEach((line) => {
+    const li = document.createElement("li");
+    li.className = "list-group-item py-1 small";
+    li.textContent = line;
+    steps.appendChild(li);
+  });
+
+  $("resultsEmpty").classList.add("d-none");
+  $("resultsList").classList.add("d-none");
+  $("summaryText").classList.add("d-none");
+  $("networkResults").classList.remove("d-none");
+  $("comboCard").classList.add("d-none");
+  $("copyBtn").disabled = false;
+}
+
+// Hides all results when inputs are invalid.
 function clearResults() {
   current = null;
   $("resultsEmpty").classList.remove("d-none");
   $("resultsList").classList.add("d-none");
   $("summaryText").classList.add("d-none");
+  $("networkResults").classList.add("d-none");
+  $("comboCard").classList.add("d-none");
   $("copyBtn").disabled = true;
 }
 
@@ -131,24 +181,92 @@ function updateSaveFields(res) {
   };
   set("filter_type", res.type.toUpperCase());
   set("mode", res.mode);
-  set("series", res.series);
+  set("series", res.series || "");
   set("fc_hz", res.fc);
   set("c_farad", res.c);
   set("r_ohm", res.r);
   set("actual_fc_hz", res.actualFc);
   set("error_percent", res.error);
+  set("r_network", res.rNet ? JSON.stringify(toJSON(res.rNet)) : "");
+  set("c_network", res.cNet ? JSON.stringify(toJSON(res.cNet)) : "");
 }
 
-// Runs the whole pipeline: calculate, show results, draw schematic and charts.
-function update() {
+// Design-mode pipeline: calculate, show results, combo card, schematic, charts.
+function updateDesign() {
   const res = calculate();
   if (!res) { clearResults(); return; }
   current = res;
   renderResults(res);
   updateSaveFields(res);
+  updateComboCard(res);
   drawCircuit($("circuit"), res.type, "R = " + formatValue(res.r, "Ω"), "C = " + formatValue(res.c, "F"));
   renderBode(res.actualFc, res.type, sliderFreq());
   updateSignalTest();
+}
+
+// Network-mode pipeline: validate trees, compute equivalents, render all.
+function updateNetwork() {
+  const check = validateNetworks();
+  if (!check.ok) { clearResults(); return; }
+  const nets = getNetworks();
+  const r = equivalent(nets.r, "R");
+  const c = equivalent(nets.c, "C");
+  const fc = cutoffFreq(r, c);
+  const tau = r * c;
+  const res = {
+    mode: "network", type: getType(), series: "",
+    fc, r, c, actualFc: fc, error: 0, tau,
+    rDesc: describe(nets.r, "R"), cDesc: describe(nets.c, "C"),
+    rNet: nets.r, cNet: nets.c,
+    saveBlocked: fc < 0.01 || fc > 1e9,
+  };
+  current = res;
+  renderNetworkResults(res);
+  updateSaveFields(res);
+  const warn = $("netWarn");
+  if (warn) warn.classList.toggle("d-none", !res.saveBlocked);
+  drawNetworkCircuit($("circuit"), res.type, nets.r, nets.c);
+  renderBode(fc, res.type, sliderFreq());
+  updateSignalTest();
+}
+
+// Main dispatcher.
+function update() {
+  if (getMode() === "network") { updateNetwork(); return; }
+  updateDesign();
+}
+
+// Shows better two-element standard combos under the design results.
+function updateComboCard(res) {
+  const card = $("comboCard");
+  const list = $("comboList");
+  if (!card || !list) return;
+  const kind = res.mode === "findR" ? "R" : "C";
+  const combos = bestTwoElementCombos(res.exact, kind, res.series, 3)
+    .filter((cb) => cb.errorPercent < res.error - 1e-9);
+  if (!combos.length) { card.classList.add("d-none"); return; }
+
+  list.innerHTML = "";
+  combos.forEach((cb) => {
+    const li = document.createElement("li");
+    li.className = "list-group-item d-flex flex-wrap align-items-center gap-2";
+    const modeTxt = cb.mode === "series" ? "ketma-ket" : "parallel";
+    const txt = document.createElement("span");
+    txt.className = "small";
+    txt.textContent = `${formatValue(cb.a, kind === "R" ? "Ω" : "F")} ${modeTxt} ${formatValue(cb.b, kind === "R" ? "Ω" : "F")} = ${formatValue(cb.equivalent, kind === "R" ? "Ω" : "F")}, xatolik ${cb.errorPercent.toFixed(1)} %`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm btn-outline-info ms-auto";
+    btn.textContent = "Tarmoq rejimida ochish";
+    btn.addEventListener("click", () => {
+      const other = res.mode === "findR" ? res.c : res.r;
+      loadCombo(kind, cb, other);
+      setMode("network");
+    });
+    li.append(txt, btn);
+    list.appendChild(li);
+  });
+  card.classList.remove("d-none");
 }
 
 // Fills the form with the default example (LPF, 1 kHz, 100 nF, E12).
@@ -167,8 +285,7 @@ function setDefaults() {
   updateModeVisibility();
 }
 
-// Picks the nicest unit option for a base-SI value: prefers a scaled value
-// in [1, 1000) shown with the largest unit; falls back to the closest to 1.
+// Picks the nicest unit option for a base-SI value.
 function chooseUnit(select, baseValue) {
   const candidates = [];
   for (const opt of select.options) {
@@ -195,9 +312,8 @@ function setPrefixed(input, select, baseValue) {
   select.value = chosen.opt.value;
 }
 
-// Fills the whole form from a prefill object (load / shared views).
-function applyPrefill(d) {
-  if (!d) return false;
+// Fills the design-mode form from a prefill object.
+function applyDesignPrefill(d) {
   const isHpf = (d.filter_type || "").toLowerCase() === "hpf";
   $("typeLpf").checked = !isHpf;
   $("typeHpf").checked = isHpf;
@@ -209,6 +325,20 @@ function applyPrefill(d) {
   $("freqSlider").value = "0";
   document.querySelectorAll(".is-invalid").forEach((el) => el.classList.remove("is-invalid"));
   updateModeVisibility();
+}
+
+// Fills the whole UI from a prefill object (load / shared views).
+function applyPrefill(d) {
+  if (!d) return false;
+  if (d.mode === "network") {
+    const isHpf = (d.filter_type || "").toLowerCase() === "hpf";
+    $("typeLpf").checked = !isHpf;
+    $("typeHpf").checked = isHpf;
+    loadNetworks(d.r_network, d.c_network);
+    setMode("network", true);
+    return true;
+  }
+  applyDesignPrefill(d);
   return true;
 }
 
@@ -235,19 +365,28 @@ function fallbackCopy(text, onOk, onFail) {
 // Builds a plain-text summary and copies it to the clipboard.
 function copyResults() {
   if (!current) return;
+  const isNet = current.mode === "network";
   const unit = current.mode === "findR" ? "Ω" : "F";
   const name = current.mode === "findR" ? "R" : "C";
-  const text = [
+  const lines = [
     "FiltrLab — " + (current.type === "lpf" ? "Past chastotali filtr (LPF)" : "Yuqori chastotali filtr (HPF)"),
-    "Kerakli fc: " + formatValue(current.fc, "Hz"),
-    `Aniq ${name}: ${formatValue(current.exact, unit)}`,
-    `Standart ${name} (${current.series}): ${formatValue(current.std, unit)}`,
-    "R = " + formatValue(current.r, "Ω") + ", C = " + formatValue(current.c, "F"),
+  ];
+  if (isNet) {
+    lines.push("R tarmoq: " + current.rDesc + " = " + formatValue(current.r, "Ω"));
+    lines.push("C tarmoq: " + current.cDesc + " = " + formatValue(current.c, "F"));
+  } else {
+    lines.push("Kerakli fc: " + formatValue(current.fc, "Hz"));
+    lines.push(`Aniq ${name}: ${formatValue(current.exact, unit)}`);
+    lines.push(`Standart ${name} (${current.series}): ${formatValue(current.std, unit)}`);
+    lines.push("Xatolik: " + current.error.toFixed(1) + " %");
+  }
+  lines.push(
+    "R ekv = " + formatValue(current.r, "Ω") + ", C ekv = " + formatValue(current.c, "F"),
     "Haqiqiy fc: " + formatValue(current.actualFc, "Hz"),
-    "Xatolik: " + current.error.toFixed(1) + " %",
     "τ = " + formatValue(current.tau, "s"),
     summarySentence(current)
-  ].join("\n");
+  );
+  const text = lines.join("\n");
   const done = () => { $("copyStatus").textContent = "Nusxalandi!"; setTimeout(() => ($("copyStatus").textContent = ""), 2000); };
   clipboardCopy(text, done, () => { $("copyStatus").textContent = "Nusxalab bo'lmadi"; });
 }
@@ -308,10 +447,14 @@ function bindEvents() {
   $("themeToggle").addEventListener("click", toggleTheme);
   $("freqSlider").addEventListener("input", updateSignalTest);
 
+  document.querySelectorAll("#modeTabs [data-tab]").forEach((b) => {
+    b.addEventListener("click", () => setMode(b.dataset.tab));
+  });
+
   const saveForm = $("saveForm");
   if (saveForm) {
     saveForm.addEventListener("submit", (e) => {
-      if (!current) {
+      if (!current || current.saveBlocked) {
         e.preventDefault();
         const s = $("saveStatus");
         if (s) {
@@ -347,6 +490,8 @@ function bindEvents() {
 
 // Start: pre-fill from server data when present (load / shared views),
 // otherwise fall back to the default example.
+initBuilder($("networkBuilder"), () => update());
+
 const prefillEl = document.getElementById("prefill-data");
 let prefill = null;
 if (prefillEl) {

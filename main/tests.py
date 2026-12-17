@@ -1,3 +1,5 @@
+import json
+
 from django.test import TestCase
 from django.urls import reverse
 
@@ -156,3 +158,100 @@ class StatsTests(TestCase):
         )
         response = self.client.get(reverse("stats"))
         self.assertEqual(response.status_code, 200)
+
+
+def _net_group(mode, *children):
+    return {"type": "group", "mode": mode,
+            "children": [{"type": "element", "value": v} for v in children]}
+
+
+class NetworkSaveTests(TestCase):
+    """Network-mode saving with server-side tree validation."""
+
+    def setUp(self):
+        self.client.get(reverse("home"))
+        # R = 1k + 2.2k = 3.2k, C = 100nF -> fc ~ 497.36 Hz
+        self.r_net = json.dumps(_net_group("series", 1000, 2200))
+        self.c_net = json.dumps(_net_group("series", 1e-7))
+        self.fc = 1 / (2 * 3.141592653589793 * 3200 * 1e-7)
+
+    def _post(self, **overrides):
+        data = {
+            "filter_type": "LPF",
+            "mode": "network",
+            "series": "",
+            "fc_hz": str(self.fc),
+            "c_farad": "1e-7",
+            "r_ohm": "3200",
+            "actual_fc_hz": str(self.fc),
+            "error_percent": "0",
+            "r_network": self.r_net,
+            "c_network": self.c_net,
+        }
+        data.update(overrides)
+        return self.client.post(reverse("save"), data)
+
+    def test_network_save_valid(self):
+        response = self._post()
+        self.assertRedirects(response, reverse("home"))
+        calc = Calculation.objects.get()
+        self.assertEqual(calc.mode, "network")
+        self.assertEqual(calc.error_percent, 0)
+        self.assertEqual(calc.actual_fc_hz, calc.fc_hz)
+        self.assertIn("R:", calc.network_summary())
+
+    def test_network_bad_json_rejected(self):
+        self._post(r_network="{not json")
+        self.assertEqual(Calculation.objects.count(), 0)
+
+    def test_network_too_many_elements_rejected(self):
+        big = json.dumps(_net_group("series", *([1000] * 11)))
+        self._post(r_network=big, r_ohm="11000")
+        self.assertEqual(Calculation.objects.count(), 0)
+
+    def test_network_too_deep_rejected(self):
+        deep = {"type": "group", "mode": "series", "children": [
+            {"type": "group", "mode": "series", "children": [
+                {"type": "group", "mode": "series", "children": [
+                    {"type": "element", "value": 1000}]}]}]}
+        self._post(r_network=json.dumps(deep))
+        self.assertEqual(Calculation.objects.count(), 0)
+
+    def test_network_negative_value_rejected(self):
+        bad = json.dumps({"type": "group", "mode": "series",
+                          "children": [{"type": "element", "value": -5}]})
+        self._post(r_network=bad)
+        self.assertEqual(Calculation.objects.count(), 0)
+
+    def test_network_equiv_mismatch_rejected(self):
+        # Tree says 3200 but r_ohm claims 9999 -> tamper check fails.
+        self._post(r_ohm="9999")
+        self.assertEqual(Calculation.objects.count(), 0)
+
+    def test_network_fc_mismatch_rejected(self):
+        self._post(fc_hz="12345", actual_fc_hz="12345")
+        self.assertEqual(Calculation.objects.count(), 0)
+
+    def test_load_network_prefill(self):
+        calc = Calculation.objects.create(
+            session_key=self.client.session.session_key,
+            filter_type="LPF", mode="network", series="",
+            fc_hz=self.fc, c_farad=1e-7, r_ohm=3200,
+            actual_fc_hz=self.fc, error_percent=0,
+            r_network=self.r_net, c_network=self.c_net,
+        )
+        response = self.client.get(reverse("load", args=[calc.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"r_network", response.content)
+
+    def test_old_records_still_work(self):
+        # Legacy design-mode rows without network fields must not break.
+        calc = Calculation.objects.create(
+            session_key=self.client.session.session_key,
+            filter_type="LPF", mode="findR", series="E12",
+            fc_hz=1000, c_farad=1e-7, r_ohm=1591,
+            actual_fc_hz=1000, error_percent=0.1,
+        )
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Dizayn: C ma'lum", response.content)

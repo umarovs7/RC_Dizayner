@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<title>network.js test</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+.ok{color:#0a7d2c}.bad{color:#b3001b}li{margin:2px 0}</style>
+</head>
+<body>
+<h1>network.js — tekshiruv</h1>
+<ul id="out"></ul>
+<script src="../staticfiles/js/calc.js"></script>
+<script src="../staticfiles/js/network.js"></script>
+<script>
+(function () {
+  var out = document.getElementById("out");
+  var results = [];
+
+  function check(name, cond) {
+    results.push([name, !!cond]);
+  }
+
+  function el(v) { return { type: "element", value: v }; }
+  function grp(mode) {
+    return { type: "group", mode: mode, children: Array.prototype.slice.call(arguments, 1) };
+  }
+
+  // --- equivalent() examples from spec section 12 ----------------------
+  var r1 = grp("series", el(1000), el(2200));
+  check("R: 1k+2.2k = 3.2k",
+        Math.abs(Network.equivalent(r1, "R") - 3200) < 1e-9);
+
+  var r2 = grp("parallel", el(1000), el(1000));
+  check("R: 1k||1k = 500",
+        Math.abs(Network.equivalent(r2, "R") - 500) < 1e-9);
+
+  var r3 = grp("series", grp("parallel", el(1000), el(1000)), el(1000));
+  check("R: (1k||1k)+1k = 1.5k",
+        Math.abs(Network.equivalent(r3, "R") - 1500) < 1e-9);
+
+  var c1 = grp("series", el(1e-7), el(1e-7));
+  check("C: 100n+100n = 50n",
+        Math.abs(Network.equivalent(c1, "C") - 5e-8) < 1e-15);
+
+  var c2 = grp("parallel", el(1e-7), el(1e-7));
+  check("C: 100n||100n = 200n",
+        Math.abs(Network.equivalent(c2, "C") - 2e-7) < 1e-15);
+
+  var c3 = grp("parallel", grp("series", el(1e-7), el(1e-7)), el(1e-7));
+  check("C: (100n+100n)||100n = 150n",
+        Math.abs(Network.equivalent(c3, "C") - 1.5e-7) < 1e-15);
+
+  // --- fc ---------------------------------------------------------------
+  var fc = 1 / (2 * Math.PI * 1500 * 1e-7);
+  check("fc(1.5k, 100n) = 1061 Hz",
+        Math.abs(fc - 1061.03) < 0.1);
+
+  var fc2 = 1 / (2 * Math.PI * 1500 * 5e-8);
+  check("fc(1.5k, 50n) = 2122 Hz",
+        Math.abs(fc2 - 2122.07) < 0.1);
+
+  // --- validation / limits ----------------------------------------------
+  var bad = grp("series");
+  check("bo'sh guruh valid emas",
+        !Network.validateTree(bad, "R").ok);
+
+  var deep = grp("series", grp("series", grp("series", grp("series", el(100)))));
+  check("4 daraja chuqurlik rad etiladi",
+        !Network.validateTree(deep, "R").ok);
+
+  var many = grp("series");
+  for (var i = 0; i < 11; i++) many.children.push(el(100));
+  check("11 element rad etiladi",
+        !Network.validateTree(many, "R").ok);
+
+  var neg = grp("series", el(-5));
+  check("manfiy qiymat rad etiladi",
+        !Network.validateTree(neg, "R").ok);
+
+  // --- JSON round-trip ---------------------------------------------------
+  var back = Network.fromJSON(Network.toJSON(r3), "R");
+  check("JSON round-trip ekvivalent",
+        back && Math.abs(Network.equivalent(back, "R") - 1500) < 1e-9);
+  check("buzuq JSON -> null", Network.fromJSON("{oops", "R") === null);
+  check("null -> null", Network.fromJSON(null, "R") === null);
+
+  // --- naming / describe / steps -----------------------------------------
+  Network.assignNames(r3, "R");
+  check("assignNames R1, R2, R3",
+        r3.children[0].children[0].name === "R1" &&
+        r3.children[0].children[1].name === "R2" &&
+        r3.children[1].name === "R3");
+
+  check("describe aralash",
+        Network.describe(r3, "R").indexOf("||") !== -1 &&
+        Network.describe(r3, "R").indexOf("+") !== -1);
+
+  var steps = Network.explainSteps(r3, "R");
+  check("explainSteps >= 2 qadam", steps.length >= 2);
+
+  // --- bestTwoElementCombos ------------------------------------------------
+  var combos = Network.bestTwoElementCombos(1591.5, "R", "E12", 3);
+  check("E12 combo topildi", combos.length > 0);
+  if (combos.length) {
+    var best = combos[0];
+    check("1591.5 Omega uchun xatolik < 0.5%",
+          best.errorPercent < 0.5);
+    check("combo ekvivalent to'g'ri",
+          Math.abs(Network.equivalent({type:"group",mode:best.mode,
+            children:[{type:"element",value:best.a},{type:"element",value:best.b}]},
+            "R") - 1591.5) / 1591.5 * 100 < 0.5);
+  }
+
+  // --- presets ------------------------------------------------------------
+  check("presets mavjud",
+        Network.presets && typeof Network.presets === "object");
+
+  // --- render ----------------------------------------------------------------
+  var failed = 0;
+  results.forEach(function (r) {
+    var li = document.createElement("li");
+    li.className = r[1] ? "ok" : "bad";
+    li.textContent = (r[1] ? "OK  " : "XATO") + " — " + r[0];
+    out.appendChild(li);
+    if (!r[1]) failed++;
+  });
+  var total = document.createElement("li");
+  total.textContent = failed === 0
+    ? "BARCHASI OK (" + results.length + " ta tekshiruv)"
+    : failed + " ta XATO (" + results.length + " ta tekshiruvdan)";
+  total.className = failed === 0 ? "ok" : "bad";
+  out.appendChild(total);
+})();
+</script>
+</body>
+</html>
